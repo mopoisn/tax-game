@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>稅務知識小遊戲</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: 'Microsoft JhengHei', sans-serif; background:#0a1a2a; color:#fff; overflow:hidden; }
+    #gameContainer { max-width:800px; margin:0 auto; padding:12px; }
+    canvas { display:block; background:#0f2a3f; border-radius:12px; box-shadow:0 8px 20px rgba(0,0,0,0.5); }
+    .ui { display:flex; justify-content:space-between; align-items:center; margin:12px 0; font-weight:bold; flex-wrap:wrap; gap:10px; }
+    .btn { padding:10px 16px; background:#00cc99; border:none; border-radius:8px; color:#fff; font-size:16px; cursor:pointer; }
+    .btn:hover { background:#00b386; }
+    #controls { display:flex; gap:10px; justify-content:center; margin:15px 0; }
+    .ctrlBtn { width:60px; height:60px; background:rgba(255,255,255,0.15); border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:24px; user-select:none; }
+    .ctrlBtn:active { background:rgba(255,255,255,0.3); }
+    #volumeControl { width:100px; }
+    .modal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); justify-content:center; align-items:center; z-index:100; }
+    .modal-content { background:#112233; padding:24px; border-radius:16px; width:90%; max-width:400px; text-align:center; }
+    .modal h2 { margin-bottom:16px; color:#00ffcc; }
+    .modal p { margin:12px 0; line-height:1.5; font-size:15px; }
+    .qOpt { padding:14px; margin:8px 0; background:rgba(255,255,255,0.1); border-radius:10px; cursor:pointer; transition:all 0.2s; }
+    .qOpt:hover { background:rgba(255,255,255,0.2); }
+    #badges { display:flex; flex-wrap:wrap; gap:6px; font-size:14px; }
+    #badges span { background:rgba(255,255,255,0.08); padding:6px 10px; border-radius:8px; }
+    #lbList div { display:flex; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,0.05); margin:4px 0; border-radius:8px; }
+    #lbList span { font-weight:bold; color:#ff0; }
+    @media (max-width:600px) {
+      .ui { font-size:14px; }
+      .btn { padding:8px 12px; font-size:14px; }
+      .ui > div:nth-child(1) { order:1; }
+      .ui > div:nth-child(2) { order:3; }
+      .ui > div:nth-child(3) { order:2; }
+      .ui > div:nth-child(4) { order:4; width:100%; text-align:center; }
+    }
+  </style>
+</head>
+<body>
+  <div id="gameContainer">
+    <div class="ui">
+      <div>關卡: <span id="levelNum">1</span></div>
+      <div>分數: <span id="score">0</span></div>
+      <div>時間: <span id="timer">30</span>s</div>
+      <div><button id="openLB" class="btn">排行榜</button></div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+    <div class="ui">
+      <div>徽章: <div id="badges">—</div></div>
+      <div>
+        <label>音量: <input type="range" id="volumeControl" min="0" max="1" step="0.1" value="0.5"></label>
+      </div>
+    </div>
+    <div id="controls">
+      <div id="leftBtn" class="ctrlBtn">←</div>
+      <div id="jumpBtn" class="ctrlBtn">↑</div>
+      <div id="rightBtn" class="ctrlBtn">→</div>
+    </div>
+    <button id="startBtn" class="btn" style="width:100%; margin-top:15px; padding:14px;">開始遊戲</button>
+  </div>
+
+  <!-- 開始模態框 -->
+  <div id="startModal" class="modal">
+    <div class="modal-content">
+      <h2>稅務知識小遊戲</h2>
+      <p>← → 移動，空白鍵或 ↑ 跳躍</p>
+      <p>收集彩色圓球得分，避開紅色圓球</p>
+      <p>答對題目 +20 分，收集 +10 分</p>
+      <p>每關 30 秒，收集完或時間到自動下一關</p>
+      <label>選擇起始關卡: 
+        <select id="levelSelect">
+          <option value="1">第 1 關</option>
+          <option value="2">第 2 關</option>
+          <option value="3">第 3 關</option>
+          <option value="4">第 4 關</option>
+          <option value="5">第 5 關</option>
+        </select>
+      </label>
+      <button id="startGameConfirm" class="btn" style="margin-top:16px; width:100%;">開始挑戰</button>
+    </div>
+  </div>
+
+  <!-- 題目模態框 -->
+  <div id="qModal" class="modal">
+    <div class="modal-content">
+      <h2>答題 +20 分！</h2>
+      <p id="qText"></p>
+      <div id="qOpts"></div>
+    </div>
+  </div>
+
+  <!-- 排行榜 -->
+  <div id="lbModal" class="modal">
+    <div class="modal-content">
+      <h2>排行榜</h2>
+      <div id="lbList"><div style="padding:8px">目前無紀錄</div></div>
+      <button id="closeLB" class="btn" style="margin-top:16px;">關閉</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+    let deviceRatio = window.devicePixelRatio || 1;
+    function resize() {
+      const W = canvas.parentElement.clientWidth - 24, H = Math.round(W * 0.64);
+      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+      canvas.width = W * deviceRatio; canvas.height = H * deviceRatio;
+      ctx.setTransform(deviceRatio, 0, 0, deviceRatio, 0, 0);
+    }
+    window.addEventListener('resize', resize); resize();
+
+    const keys = {};
+    window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+    document.getElementById('leftBtn').ontouchstart = () => keys['ArrowLeft'] = true;
+    document.getElementById('leftBtn').ontouchend = () => keys['ArrowLeft'] = false;
+    document.getElementById('rightBtn').ontouchstart = () => keys['ArrowRight'] = true;
+    document.getElementById('rightBtn').ontouchend = () => keys['ArrowRight'] = false;
+    const jumpBtn = document.getElementById('jumpBtn');
+    jumpBtn.ontouchstart = e => { e.preventDefault(); keys['Space'] = true; setTimeout(() => keys['Space'] = false, 150); };
+    jumpBtn.addEventListener('touchmove', e => e.preventDefault());
+
+    const scoreEl = document.getElementById('score');
+    const levelNumEl = document.getElementById('levelNum');
+    const badgesEl = document.getElementById('badges');
+    const timerEl = document.getElementById('timer');
+    let score = 0, badges = JSON.parse(localStorage.getItem('tax_badges') || '[]');
+    function renderBadges() { badgesEl.innerHTML = badges.length ? badges.map(b => `<span>${b}</span>`).join('') : '—'; }
+    function updateScore() { scoreEl.textContent = Math.floor(score); }
+    renderBadges();
+
+    let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    let globalVolume = 0.5;
+    document.getElementById('volumeControl').addEventListener('input', () => { globalVolume = parseFloat(document.getElementById('volumeControl').value); });
+    let lastObstacleSound = 0;
+    function playSound(freq, dur = 0.1, tag = 'general') {
+      if (tag === 'obstacle') { const now = performance.now(); if (now - lastObstacleSound < 500) return; lastObstacleSound = now; }
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.frequency.value = freq; g.gain.value = 0.001 * globalVolume;
+      o.connect(g); g.connect(audioCtx.destination); o.start();
+      g.gain.exponentialRampToValueAtTime(0.12 * globalVolume, audioCtx.currentTime + 0.005);
+      setTimeout(() => { g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.02); o.stop(audioCtx.currentTime + 0.03); }, dur * 1000);
+    }
+    window.addEventListener('pointerdown', () => { 
+      if (audioCtx.state === 'suspended') audioCtx.resume(); 
+      playSound(600, 0.05);
+    }, { once: true });
+
+    const questionBank = {
+      1: [{q:'雲端發票可即時查詢？',opts:['是','否'],a:0},{q:'可減少紙張浪費？',opts:['是','否'],a:0},{q:'能自動申報稅目？',opts:['是','否'],a:0},{q:'方便存證？',opts:['是','否'],a:0}],
+      2: [{q:'發票保存年限通常5年？',opts:['是','否'],a:0},{q:'繳稅可享退稅？',opts:['是','否'],a:0},{q:'需遵守稅務法令？',opts:['是','否'],a:0},{q:'報稅期限固定？',opts:['是','否'],a:0}],
+      3: [{q:'彈性育嬰假有助性別友善？',opts:['是','否'],a:0},{q:'鼓勵多元文化職場？',opts:['是','否'],a:0},{q:'性別平等提升效率？',opts:['是','否'],a:0},{q:'友善職場有助團隊？',opts:['是','否'],a:0}],
+      4: [{q:'收到不明連結第一步？',opts:['不點擊並查官方','點擊'],a:0},{q:'遇到詐騙要報案？',opts:['是','否'],a:0},{q:'不明電話勿回覆？',opts:['是','否'],a:0},{q:'防詐騙教育重要？',opts:['是','否'],a:0}],
+      5: [{q:'納稅者享有查詢權？',opts:['是','否'],a:0},{q:'可申訴稅務處理？',opts:['是','否'],a:0},{q:'有申報權？',opts:['是','否'],a:0},{q:'可保護隱私？',opts:['是','否'],a:0}]
+    };
+    let levelQuestionPool = {};
+    for (let lvl = 1; lvl <= 5; lvl++) levelQuestionPool[lvl] = [...questionBank[lvl]];
+    const qModal = document.getElementById('qModal');
+    const qText = document.getElementById('qText');
+    const qOpts = document.getElementById('qOpts');
+    let currentQ = null;
+    function presentQuestion(level) {
+      if (levelQuestionPool[level].length === 0) return;
+      const idx = Math.floor(Math.random() * levelQuestionPool[level].length);
+      currentQ = levelQuestionPool[level][idx];
+      levelQuestionPool[level].splice(idx, 1);
+      qText.textContent = currentQ.q;
+      qOpts.innerHTML = '';
+      currentQ.opts.forEach((opt, i) => {
+        const d = document.createElement('div'); d.className = 'qOpt';
+        d.textContent = opt; d.dataset.idx = i;
+        d.addEventListener('click', function handler() {
+          qOpts.querySelectorAll('.qOpt').forEach(el => { el.style.opacity = '0.6'; el.removeEventListener('click', handler); });
+          d.style.opacity = '1'; d.style.background = 'rgba(0,255,0,0.3)';
+          setTimeout(() => answerQuestion(i), 600);
+        });
+        qOpts.appendChild(d);
+      });
+      qModal.style.display = 'flex';
+    }
+    function answerQuestion(choice) {
+      qModal.style.display = 'none';
+      if (currentQ && choice === currentQ.a) {
+        score += 20; updateScore(); earnBadge(currentQ.q); playSound(800, 0.15);
+      } else {
+        playSound(300, 0.2);
+      }
+    }
+    function earnBadge(name) {
+      if (!badges.includes(name)) {
+        badges.push(name); localStorage.setItem('tax_badges', JSON.stringify(badges)); renderBadges(); playSound(1000, 0.2);
+      }
+    }
+
+    let player = { x: 100, y: 460, w: 40, h: 60, vx: 0, vy: 0, jumping: false, grounded: false };
+    let gravity = 0.8, jumpPower = -15, moveSpeed = 6;
+    let platforms = [];
+    let collectibles = [];
+    let obstacles = [];
+    let cameraX = 0;
+    let gameRunning = false;
+    let timeLeft = 30;
+    let timerInterval = null;
+    let activeLevel = 1;
+
+    function generateLevel(level) {
+      platforms = [{ x: 0, y: 540, w: 2000, h: 100 }];
+      collectibles = []; obstacles = [];
+      const colors = ['#4dff4d', '#4d4dff', '#ffff4d', '#ff4dff', '#4dfffd'];
+      for (let i = 1; i < 10; i++) {
+        const px = 200 + i * 200 + Math.random() * 150;
+        platforms.push({ x: px, y: 300 + Math.random() * 200, w: 200, h: 20 });
+      }
+      const itemCount = 8 + level * 2;
+      for (let i = 0; i < itemCount; i++) {
+        let x, y, overlap = true, attempts = 0;
+        while (overlap && attempts < 50) {
+          const p = platforms[Math.floor(Math.random() * platforms.length)];
+          x = p.x + Math.random() * p.w - 25; // 調整以避免邊緣
+          y = p.y - 30;
+          overlap = collectibles.some(c => Math.hypot(c.x - x, c.y - y) < 60) || // 降低到60避免重疊
+                    x < 200 || x > 2500;
+          attempts++;
+        }
+        if (overlap) {
+          x = 300 + i * 180 + Math.random() * 100;
+          y = 510 - 25;
+        }
+        collectibles.push({ x, y, r: 25, collected: false, color: colors[i % 5] });
+      }
+      for (let i = 0; i < 5 + level; i++) {
+        let x = 400 + i * 300 + Math.random() * 200;
+        obstacles.push({ x, y: 510, r: 30, hit: false });
+      }
+    }
+
+    function gameLoop() {
+      if (!gameRunning) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      player.vx = 0;
+      if (keys['ArrowLeft']) player.vx = -moveSpeed;
+      if (keys['ArrowRight']) player.vx = moveSpeed;
+      if (keys['Space'] && player.grounded) { player.vy = jumpPower; player.jumping = true; player.grounded = false; playSound(500, 0.08); }
+      player.vy += gravity;
+      player.x += player.vx;
+      player.y += player.vy;
+
+      player.grounded = false;
+      for (let p of platforms) {
+        if (player.x + player.w > p.x && player.x < p.x + p.w &&
+            player.y + player.h > p.y && player.y + player.h < p.y + p.h + 10 &&
+            player.vy >= 0) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          player.jumping = false;
+        }
+      }
+      if (player.y > 700) { player.x = 100; player.y = 460; score = Math.max(0, score - 50); updateScore(); playSound(200, 0.3, 'obstacle'); }
+      cameraX = player.x - 300;
+
+      ctx.fillStyle = '#0b5e6e';
+      for (let p of platforms) ctx.fillRect(p.x - cameraX, p.y, p.w, p.h);
+
+      collectibles.forEach(c => {
+        if (c.collected) return;
+        ctx.fillStyle = c.color;
+        ctx.beginPath(); ctx.arc(c.x - cameraX, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+        if (Math.hypot(player.x + player.w / 2 - c.x, player.y + player.h / 2 - c.y) < player.w / 2 + c.r) {
+          c.collected = true;
+          score += 10; updateScore();
+          playSound(700, 0.1);
+          if (levelQuestionPool[activeLevel].length > 0) presentQuestion(activeLevel);
+        }
+      });
+
+      ctx.fillStyle = '#993333';
+      obstacles.forEach(o => {
+        if (!o.hit) {
+          ctx.beginPath(); ctx.arc(o.x - cameraX + 30, o.y, o.r, 0, Math.PI * 2); ctx.fill();
+        }
+        if (!o.hit && Math.hypot(player.x + player.w / 2 - (o.x + 30), player.y + player.h / 2 - o.y) < player.w / 2 + o.r) {
+          o.hit = true;
+          score = Math.max(0, score - 30); updateScore();
+          playSound(150, 0.4, 'obstacle');
+        }
+      });
+
+      ctx.fillStyle = '#4dffff';
+      ctx.fillRect(player.x - cameraX, player.y, player.w, player.h);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(player.x - cameraX + 10, player.y + 10, 10, 10);
+      ctx.fillRect(player.x - cameraX + 30, player.y + 10, 10, 10);
+      requestAnimationFrame(gameLoop);
+    }
+
+    const startModal = document.getElementById('startModal');
+    const startBtn = document.getElementById('startBtn');
+    const startGameConfirm = document.getElementById('startGameConfirm');
+    const levelSelect = document.getElementById('levelSelect');
+    levelSelect.addEventListener('change', () => activeLevel = parseInt(levelSelect.value));
+    startBtn.addEventListener('click', () => startModal.style.display = 'flex');
+    startGameConfirm.addEventListener('click', () => {
+      startModal.style.display = 'none';
+      score = 0; updateScore(); // 遊戲開始重設分數
+      startLevel(activeLevel);
+    });
+
+    function startLevel(lvl) {
+      activeLevel = lvl;
+      levelNumEl.textContent = lvl;
+      levelSelect.value = lvl;
+      levelQuestionPool[lvl] = [...questionBank[lvl]];
+      timeLeft = 30; timerEl.textContent = timeLeft;
+      player = { x: 100, y: 460, w: 40, h: 60, vx: 0, vy: 0, jumping: false, grounded: true };
+      generateLevel(lvl);
+      gameRunning = true;
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        timerEl.textContent = timeLeft;
+        if (timeLeft <= 0 || collectibles.every(c => c.collected)) {
+          clearInterval(timerInterval);
+          gameRunning = false;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = '#fff';
+          ctx.font = '30px Arial';
+          ctx.textAlign = 'center';
+          ctx.fillText('關卡結束，準備下一關...', canvas.width / (2 * deviceRatio), canvas.height / (2 * deviceRatio));
+          setTimeout(() => {
+            if (activeLevel < 5) startLevel(activeLevel + 1);
+            else endGame();
+          }, 1500); // 增加到1.5秒
+        }
+      }, 1000);
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const name = prompt(`恭喜通關！\n總分：${score}\n請輸入姓名上排行榜（最多8字）：`, '玩家');
+      if (name) {
+        const lb = JSON.parse(localStorage.getItem('tax_game_leaderboard') || '[]');
+        lb.push({ name: name.trim().substring(0, 8), score });
+        lb.sort((a, b) => b.score - a.score);
+        localStorage.setItem('tax_game_leaderboard', JSON.stringify(lb.slice(0, 20)));
+      }
+      alert(`遊戲結束！最終得分：${score}`);
+    }
+
+    const lbModal = document.getElementById('lbModal');
+    const lbList = document.getElementById('lbList');
+    document.getElementById('openLB').addEventListener('click', showLeaderboard);
+    document.getElementById('closeLB').addEventListener('click', () => lbModal.style.display = 'none');
+    function showLeaderboard() {
+      const arr = JSON.parse(localStorage.getItem('tax_game_leaderboard') || '[]');
+      lbList.innerHTML = arr.length ? arr.map((r, i) => `<div>#${i + 1} ${r.name}<span>${r.score}</span></div>`).join('') : '<div style="padding:8px">目前無紀錄</div>';
+      lbModal.style.display = 'flex';
+    }
+  </script>
+</body>
+</html>
